@@ -1,0 +1,115 @@
+# Runs a private project on a schedule. The code and its results live in a
+# private repo; this public one only lends it a machine. Output goes to a
+# file in the private repo, so the logs here stay empty on purpose.
+name: Scheduled run
+run-name: ${{ github.event_name != 'workflow_dispatch' && 'Scheduled run' || inputs.prices_only && 'Refresh prices' || 'Manual run' }}
+
+on:
+  # The dashboard's Schedule tab rewrites everything between these two
+  # marker lines.
+  # --- schedule start ---
+  schedule:
+    - cron: "17 0,4,8,12,16,20 * * *"
+  # --- schedule end ---
+  workflow_dispatch:
+    inputs:
+      etb:
+        type: boolean
+        default: true
+      hunter:
+        type: boolean
+        default: true
+      email:
+        type: boolean
+        default: true
+      hunter_args:
+        required: false
+        default: ""
+      prices_only:
+        type: boolean
+        default: false
+
+concurrency:
+  group: scan
+  cancel-in-progress: false
+
+permissions: {}             # this repo's own token is never used
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      TZ: America/New_York
+      PYTHONUNBUFFERED: "1"
+      EBAY_CLIENT_ID: ${{ secrets.EBAY_CLIENT_ID }}
+      EBAY_CLIENT_SECRET: ${{ secrets.EBAY_CLIENT_SECRET }}
+      GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      REPORT_TO: ${{ secrets.REPORT_TO }}
+    steps:
+      # The private repo, with a token that can also push results back to it
+      - name: Get code
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ secrets.PS_REPO }}
+          token: ${{ secrets.PS_TOKEN }}
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - run: pip install -q -r requirements.txt > /dev/null
+
+      - name: Load state
+        id: state
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            seen_cards.json
+            seen_listings.json
+            prices.json
+          key: state-${{ github.run_id }}
+          restore-keys: state-
+
+      - name: First run
+        if: steps.state.outputs.cache-matched-key == ''
+        run: cp state_seed/*.json .
+
+      - name: Run
+        if: ${{ !inputs.prices_only }}
+        run: python auto_run.py > run.log 2>&1
+        env:
+          RUN_ETB: ${{ github.event_name != 'workflow_dispatch' || inputs.etb }}
+          RUN_HUNTER: ${{ github.event_name != 'workflow_dispatch' || inputs.hunter }}
+          SEND_EMAIL: ${{ github.event_name != 'workflow_dispatch' || inputs.email }}
+          HUNTER_ARGS: ${{ inputs.hunter_args || vars.HUNTER_ARGS }}
+
+      - name: Publish
+        if: ${{ always() && !inputs.prices_only }}
+        run: python publish_results.py > publish.log 2>&1
+
+      - name: Prices
+        if: ${{ inputs.prices_only }}
+        run: |
+          python card_hunter.py --update-prices > prices.log 2>&1
+          python publish_results.py --prices >> prices.log 2>&1
+
+      - name: Catalog
+        if: ${{ always() && !inputs.prices_only }}
+        continue-on-error: true
+        run: python catalog.py --if-older 7 --commit > catalog.log 2>&1
+
+      # Not when the email failed: dropping this run's seen marks makes the
+      # next run find and send them again
+      - name: Save state
+        if: always() && hashFiles('email_failed') == ''
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            seen_cards.json
+            seen_listings.json
+            prices.json
+          key: state-${{ github.run_id }}-${{ github.run_attempt }}
