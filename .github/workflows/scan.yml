@@ -48,12 +48,12 @@ jobs:
       GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
       REPORT_TO: ${{ secrets.REPORT_TO }}
     steps:
-      # The private repo, with a token that can also push results back to it
+      # The private repo, with a deploy key that can also push results back to it
       - name: Get code
         uses: actions/checkout@v5
         with:
           repository: ${{ secrets.PS_REPO }}
-          token: ${{ secrets.PS_TOKEN }}
+          ssh-key: ${{ secrets.PS_DEPLOY_KEY }}
 
       - uses: actions/setup-python@v6
         with:
