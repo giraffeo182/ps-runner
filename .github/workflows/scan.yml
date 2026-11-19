@@ -76,7 +76,9 @@ jobs:
 
       - name: First run
         if: steps.state.outputs.cache-matched-key == ''
-        run: cp state_seed/*.json .
+        run: |
+          cp state_seed/*.json .
+          for f in state_seed/*.json.gz; do [ -e "$f" ] && gunzip -c "$f" > "$(basename "$f" .gz)"; done; true
 
       - name: Run
         if: ${{ !inputs.prices_only }}
