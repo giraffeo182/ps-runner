@@ -104,6 +104,21 @@ jobs:
         continue-on-error: true
         run: python catalog.py --if-older 7 --commit > catalog.log 2>&1
 
+      # Cardex, the phone card dex (public giraffeo182/cardex): today's prices
+      # onto its data branch, only when they changed. Its own deploy key can
+      # write to that repo and nothing else.
+      - name: Cardex
+        if: always()
+        continue-on-error: true
+        env:
+          DEX_DEPLOY_KEY: ${{ secrets.DEX_DEPLOY_KEY }}
+          DEX_REPO: git@github.com:giraffeo182/cardex.git
+        run: |
+          [ -n "$DEX_DEPLOY_KEY" ] || exit 0
+          mkdir -p ~/.ssh && printf '%s\n' "$DEX_DEPLOY_KEY" > ~/.ssh/cardex && chmod 600 ~/.ssh/cardex
+          GIT_SSH_COMMAND="ssh -i ~/.ssh/cardex -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new" \
+            python build_dex.py --out _dex --publish > dex.log 2>&1
+
       # Not when the email failed: dropping this run's seen marks makes the
       # next run find and send them again
       - name: Save state
