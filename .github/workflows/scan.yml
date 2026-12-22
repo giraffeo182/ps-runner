@@ -8,8 +8,7 @@ on:
   # The dashboard's Schedule tab rewrites everything between these two
   # marker lines.
   # --- schedule start ---
-  schedule:
-    - cron: "17 0,4,8,12,16,20 * * *"
+  # Off: runs start every hour another way (see push below). Pick another schedule on the dashboard to change it.
   # --- schedule end ---
   # Hourly runs: something else updates this one file, which starts a run
   push:
