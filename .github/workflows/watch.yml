@@ -1,0 +1,61 @@
+# Emails when the "checkin" file gets old (see watch.py), at most once a day.
+# GitHub skips many scheduled runs, so it's asked for more than are needed.
+name: Check-in watch
+on:
+  schedule:
+    - cron: "41 */2 * * *"
+  workflow_dispatch:
+    inputs:
+      test:
+        description: Send a test email
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TZ: America/New_York
+    steps:
+      - uses: actions/checkout@v5
+      - name: Check
+        id: check
+        run: |
+          echo "state=$(python3 watch.py check)" >> "$GITHUB_OUTPUT"
+          echo "day=$(date +%F)" >> "$GITHUB_OUTPUT"
+      # A cache named for the day is how it remembers it already emailed today
+      - name: Emailed today?
+        id: sent
+        if: steps.check.outputs.state != 'ok'
+        uses: actions/cache/restore@v4
+        with:
+          path: alerted
+          key: alerted-${{ steps.check.outputs.day }}
+      - name: Email
+        id: email
+        if: steps.check.outputs.state != 'ok' && steps.sent.outputs.cache-hit != 'true'
+        run: python3 watch.py email && date > alerted
+        env:
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          REPORT_TO: ${{ secrets.REPORT_TO }}
+      - name: Remember
+        if: steps.email.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: alerted
+          key: alerted-${{ steps.check.outputs.day }}
+      - name: Test email
+        if: ${{ inputs.test }}
+        run: python3 watch.py test
+        env:
+          GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          REPORT_TO: ${{ secrets.REPORT_TO }}
