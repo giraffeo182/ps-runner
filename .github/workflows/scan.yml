@@ -2,7 +2,7 @@
 # private repo; this public one only lends it a machine. Output goes to a
 # file in the private repo, so the logs here stay empty on purpose.
 name: Scheduled run
-run-name: ${{ github.event_name != 'workflow_dispatch' && 'Scheduled run' || inputs.prices_only && 'Refresh prices' || 'Manual run' }}
+run-name: ${{ github.event_name == 'push' && 'Hourly run' || github.event_name != 'workflow_dispatch' && 'Scheduled run' || inputs.prices_only && 'Refresh prices' || 'Manual run' }}
 
 on:
   # The dashboard's Schedule tab rewrites everything between these two
@@ -11,6 +11,10 @@ on:
   schedule:
     - cron: "17 0,4,8,12,16,20 * * *"
   # --- schedule end ---
+  # Hourly runs: something else updates this one file, which starts a run
+  push:
+    branches: [main]
+    paths: [hourly]
   workflow_dispatch:
     inputs:
       etb:
